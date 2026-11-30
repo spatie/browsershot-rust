@@ -482,6 +482,21 @@ fn reports_invalid_input_missing_elements_and_deadlines() {
             .pdf(),
         Err(Error::RemoteConnection(_))
     ));
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let worker = std::thread::spawn(move || {
+        let (_stream, _) = listener.accept().unwrap();
+        let _ = wait.recv_timeout(Duration::from_secs(5));
+    });
+    let stalled = html("hello")
+        .set_ws_endpoint(format!("ws://{address}"))
+        .throw_on_remote_connection_error(true)
+        .timeout(1)
+        .evaluate("42");
+    let _ = release.send(());
+    worker.join().unwrap();
+    assert!(matches!(stalled, Err(Error::Timeout)), "{stalled:?}");
 }
 
 #[test]
@@ -646,14 +661,12 @@ fn distinguishes_strict_network_idle_from_two_connection_idle() {
             .unwrap(),
         42
     );
-    assert!(matches!(
-        html(content)
-            .set_content_url(&server.url)
-            .wait_until_network_idle(true)
-            .timeout(2)
-            .evaluate("42"),
-        Err(Error::Timeout)
-    ));
+    let result = html(content)
+        .set_content_url(&server.url)
+        .wait_until_network_idle(true)
+        .timeout(2)
+        .evaluate("42");
+    assert!(matches!(result, Err(Error::Timeout)), "{result:?}");
     for pipe in [false, true] {
         assert_eq!(
             html("<script>setInterval(()=>fetch('/inspect').then(r=>r.text()),40)</script>")
