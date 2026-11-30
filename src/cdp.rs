@@ -84,6 +84,7 @@ impl Connection {
         let mut connection = if let Some(endpoint) = remote {
             match endpoint.and_then(|endpoint| Self::websocket(&endpoint, deadline)) {
                 Ok(transport) => Self::new(transport, None, None, shot, deadline),
+                Err(Error::Timeout) => return Err(Error::Timeout),
                 Err(error) if shot.options["throwOnRemoteConnectionError"] == true => {
                     return Err(Error::RemoteConnection(error.to_string()));
                 }
@@ -316,8 +317,14 @@ impl Connection {
                     stream.set_nodelay(true)?;
                     stream.set_read_timeout(Some(remaining))?;
                     stream.set_write_timeout(Some(remaining))?;
-                    let (mut socket, _) = tungstenite::client_tls(endpoint, stream)
-                        .map_err(|error| Error::RemoteConnection(error.to_string()))?;
+                    let (mut socket, _) =
+                        tungstenite::client_tls(endpoint, stream).map_err(|error| {
+                            if Instant::now() >= deadline {
+                                Error::Timeout
+                            } else {
+                                Error::RemoteConnection(error.to_string())
+                            }
+                        })?;
                     match socket.get_mut() {
                         MaybeTlsStream::Plain(stream) => {
                             stream.set_nonblocking(true)?;
