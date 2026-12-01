@@ -1,13 +1,13 @@
 [package]
 name = "spatie-browsershot"
-version = "2.0.0"
+version = "1.0.2"
 edition = "2024"
 rust-version = "1.89"
 authors = ["Freek Van der Herten <freek@spatie.be>"]
 description = "Convert HTML to an image, PDF or string"
 license = "MIT"
 repository = "https://github.com/spatie/browsershot-rust"
-documentation = "https://spatie.be/docs/browsershot-rust/v2/introduction"
+documentation = "https://spatie.be/docs/browsershot-rust/v1/introduction"
 homepage = "https://spatie.be/docs/browsershot-rust"
 readme = "README.md"
 keywords = ["spatie", "chrome", "pdf", "screenshot", "devtools"]

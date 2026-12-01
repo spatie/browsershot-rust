@@ -7,10 +7,10 @@ Add the crate to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-spatie-browsershot = "2"
+spatie-browsershot = "1"
 ```
 
-This package requires Chrome or Chromium to be installed. You can find installation instructions on [the requirements page](/docs/browsershot-rust/v2/requirements).
+This package requires Chrome or Chromium to be installed. You can find installation instructions on [the requirements page](/docs/browsershot-rust/v1/requirements).
 
 ### Using Browsershot on AWS Lambda
 

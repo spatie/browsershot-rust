@@ -35,9 +35,9 @@ Browsershot::html("<h1>Hello world!!</h1>").save("example.pdf")?;
 
 Here are the things that Browsershot can produce for you:
 
-- [an image](/docs/browsershot-rust/v2/usage/creating-images)
-- [a PDF](/docs/browsershot-rust/v2/usage/creating-pdfs)
-- [HTML](/docs/browsershot-rust/v2/usage/creating-html)
+- [an image](/docs/browsershot-rust/v1/usage/creating-images)
+- [a PDF](/docs/browsershot-rust/v1/usage/creating-pdfs)
+- [HTML](/docs/browsershot-rust/v1/usage/creating-html)
 
 Output methods return a `Result`. Use `?` to propagate errors. Examples use hidden setup lines for imports and input variables; each example is compiled by rustdoc. Examples that navigate or write output are not run by rustdoc.
 
