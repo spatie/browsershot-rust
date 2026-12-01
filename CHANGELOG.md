@@ -2,11 +2,11 @@
 
 All notable changes to `spatie-browsershot` will be documented in this file.
 
-## 2.0.0 - 2026-12-01
+## 1.0.2 - 2026-12-01
 
 - Encode POST form names and values correctly, including spaces, reserved characters and UTF-8 text. Pass unencoded fields to `post`.
 - Diagnostic accessors (`triggered_requests`, `console_messages`, `failed_requests`, `redirect_history`, `page_errors`) now borrow `&[serde_json::Value]` instead of cloning a `Vec`. Use `.to_vec()` when an owned copy is needed before the next browser operation.
-- Restore forward versioning after the 0.1.0 manifest reset. The borrowed diagnostics API requires a major version after the published 1.0.1 release.
+- Republish the 2.0.0 implementation as 1.0.2 and retain the v1 documentation. Version 2.0.0 is superseded by this patch.
 
 ## 1.0.1 - 2026-11-30
 
