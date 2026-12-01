@@ -319,6 +319,26 @@ fn configures_scripts_media_devices_and_javascript() {
 }
 
 #[test]
+fn post_encodes_form_names_and_values_without_creating_extra_fields() {
+    let server = Server::start();
+    let value = server
+        .shot("/inspect")
+        .post([("search & sort", "a+b=c & café"), ("empty", "")])
+        .evaluate("JSON.parse(document.querySelector('pre').textContent)")
+        .unwrap();
+
+    assert_eq!(value["method"], "POST");
+    assert_eq!(
+        value["body"],
+        "search+%26+sort=a%2Bb%3Dc+%26+caf%C3%A9&empty="
+    );
+    assert_eq!(
+        value["headers"]["content-type"],
+        "application/x-www-form-urlencoded"
+    );
+}
+
+#[test]
 fn sends_post_cookies_and_headers_and_authenticates() {
     let server = Server::start();
     let value = server

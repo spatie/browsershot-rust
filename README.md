@@ -25,12 +25,12 @@ We highly appreciate you sending us a postcard from your hometown, mentioning wh
 
 ## Documentation
 
-All documentation is available [on our documentation site](https://spatie.be/docs/browsershot-rust/v1/introduction).
+All documentation is available [on our documentation site](https://spatie.be/docs/browsershot-rust/v2/introduction).
 
 You can install the package with Cargo:
 
 ```sh
-cargo add spatie-browsershot
+cargo add spatie-browsershot@2
 ```
 
 ## Testing
