@@ -3,8 +3,9 @@ title: Sending POST requests
 weight: 14
 ---
 
-By default, all requests sent using GET method. You can make POST request to the given url by using the `post` method.
-Note: POST request sent using `application/x-www-form-urlencoded` content type.
+Browsershot uses GET by default. Use `post` to send form fields with the
+`application/x-www-form-urlencoded` content type. Pass unencoded field names and
+values. Browsershot encodes spaces, reserved characters and UTF-8 text for you.
 
 ```rust,no_run
 # use spatie_browsershot::{Browsershot, ClickOptions, Polling};
@@ -13,7 +14,11 @@ Note: POST request sent using `application/x-www-form-urlencoded` content type.
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
 # let _ =
 Browsershot::url("https://example.com")
-    .post([("foo", "bar")]);
+    .post([("search", "coffee & café"), ("sort", "price+tax")]);
 # Ok(())
 # }
 ```
+
+The form body in this example is
+`search=coffee+%26+caf%C3%A9&sort=price%2Btax`. Do not percent-encode the fields
+before passing them to `post`, or the percent signs will be encoded again.

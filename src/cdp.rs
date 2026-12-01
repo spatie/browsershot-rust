@@ -712,11 +712,13 @@ impl Connection {
         let mut continuation = json!({"requestId":params["requestId"]});
         if let Some(fields) = self.options["postParams"].as_object() {
             headers = request["headers"].as_object().cloned().unwrap_or_default();
-            let data = fields
-                .iter()
-                .map(|(key, value)| format!("{key}={}", value.as_str().unwrap_or("")))
-                .collect::<Vec<_>>()
-                .join("&");
+            let data = url::form_urlencoded::Serializer::new(String::new())
+                .extend_pairs(
+                    fields
+                        .iter()
+                        .map(|(key, value)| (key, value.as_str().unwrap_or(""))),
+                )
+                .finish();
             continuation["method"] = json!("POST");
             continuation["postData"] = json!(STANDARD.encode(data));
             headers.insert(
