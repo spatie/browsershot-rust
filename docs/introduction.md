@@ -56,15 +56,15 @@ Browsershot::url("https://example.com").body_html()?; // returns the html of the
 # }
 ```
 
-If you wish to retrieve an array list with all the requests that the page triggered you can do so:
+To inspect the requests triggered by the page:
 
 ```rust,no_run
 # use spatie_browsershot::{Browsershot, ClickOptions, Polling};
 # use std::time::Duration;
 # use serde_json::json;
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
-let requests = Browsershot::url("https://example.com")
-    .triggered_requests()?;
+let mut browser = Browsershot::url("https://example.com");
+let requests = browser.triggered_requests()?;
 
 for request in requests {
     let url = &request["url"]; // https://example.com/

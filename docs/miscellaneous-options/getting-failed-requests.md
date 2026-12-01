@@ -10,12 +10,14 @@ To get all failed requests encountered while loading a page call `failed_request
 # use std::time::Duration;
 # use serde_json::json;
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
-let console_messages = Browsershot::url("https://example.com").failed_requests()?; // returns an array
+let mut browser = Browsershot::url("https://example.com");
+let failed_requests = browser.failed_requests()?;
+# let _: &[serde_json::Value] = failed_requests;
 # Ok(())
 # }
 ```
 
-The `failed_requests` method return an array of which each item is yet another array with these keys. Image that a page contains a broken image
+`failed_requests` borrows a slice of JSON objects from the last operation. For a broken image, each object contains:
 
 - `status`: the status code, for a broken image: `404`
 - `url`: the url of the broken image: `https://example.com/image.jpg`

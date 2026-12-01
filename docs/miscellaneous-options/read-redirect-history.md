@@ -14,8 +14,8 @@ In addition to the URLs there are also available HTTP status, reason and headers
 # use std::time::Duration;
 # use serde_json::json;
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
-let redirects = Browsershot::url("https://www.spatie.be")
-    .redirect_history()?;
+let mut browser = Browsershot::url("https://www.spatie.be");
+let redirects = browser.redirect_history()?;
 
 for redirect in redirects {
     println!("{}", redirect["url"]);

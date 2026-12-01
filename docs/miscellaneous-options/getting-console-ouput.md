@@ -10,12 +10,14 @@ To get all output of the Chrome console call `console_messages`.
 # use std::time::Duration;
 # use serde_json::json;
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
-let console_messages = Browsershot::url("https://example.com").console_messages()?; // returns an array
+let mut browser = Browsershot::url("https://example.com");
+let console_messages = browser.console_messages()?;
+# let _: &[serde_json::Value] = console_messages;
 # Ok(())
 # }
 ```
 
-The `console_messages` method return an array of which each item is yet another array with these keys:
+`console_messages` borrows a slice of JSON objects from the last operation. Use `.to_vec()` to keep an owned copy before running another operation. Each object contains:
 
 - `type`: the type of output (`log`, `error`, ...)
 - `message`: the message itself

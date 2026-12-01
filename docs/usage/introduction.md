@@ -41,7 +41,7 @@ Here are the things that Browsershot can produce for you:
 
 Output methods return a `Result`. Use `?` to propagate errors. Examples use hidden setup lines for imports and input variables; each example is compiled by rustdoc. Examples that navigate or write output are not run by rustdoc.
 
-Builders consume and return themselves. Output methods borrow mutably, so you can save a screenshot and then read diagnostics from the same operation. The methods `triggered_requests`, `console_messages`, `failed_requests`, `redirect_history` and `page_errors` reuse the last operation's diagnostics when available. `output()` gives borrowed access to all of them without copying.
+Builders consume and return themselves. Output methods borrow mutably, so you can save a screenshot and then read diagnostics from the same operation. The methods `triggered_requests`, `console_messages`, `failed_requests`, `redirect_history` and `page_errors` return borrowed slices and reuse the last operation's diagnostics when available. Keep the `Browsershot` value alive while inspecting a slice. Call `.to_vec()` to retain a list across later operations. `output()` borrows all diagnostics together.
 
 The output also contains `result` and `exception`. Evaluation results keep their JSON types, HTML output is a string, and binary browser output is base64-encoded. An operation error remains available in `exception` alongside the captured diagnostics.
 

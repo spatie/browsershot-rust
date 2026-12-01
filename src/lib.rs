@@ -374,44 +374,44 @@ impl Browsershot {
             .ok_or_else(|| Error::Protocol("missing diagnostics".into()))
     }
 
-    /// Return requested URLs, reusing the last operation if available.
+    /// Borrow requested URLs, reusing the last operation if available.
     ///
     /// # Errors
     /// Returns browser errors if no operation has run yet.
-    pub fn triggered_requests(&mut self) -> Result<Vec<Value>, Error> {
-        Ok(self.diagnostics()?.requests.clone())
+    pub fn triggered_requests(&mut self) -> Result<&[Value], Error> {
+        Ok(&self.diagnostics()?.requests)
     }
 
-    /// Return console messages from the most recent operation.
+    /// Borrow console messages from the most recent operation.
     ///
     /// # Errors
     /// Returns browser errors if no operation has run yet.
-    pub fn console_messages(&mut self) -> Result<Vec<Value>, Error> {
-        Ok(self.diagnostics()?.console_messages.clone())
+    pub fn console_messages(&mut self) -> Result<&[Value], Error> {
+        Ok(&self.diagnostics()?.console_messages)
     }
 
-    /// Return failed HTTP responses and failed network requests.
+    /// Borrow failed HTTP responses and failed network requests.
     ///
     /// # Errors
     /// Returns browser errors if no operation has run yet.
-    pub fn failed_requests(&mut self) -> Result<Vec<Value>, Error> {
-        Ok(self.diagnostics()?.failed_requests.clone())
+    pub fn failed_requests(&mut self) -> Result<&[Value], Error> {
+        Ok(&self.diagnostics()?.failed_requests)
     }
 
-    /// Return main-frame redirect responses and the final response.
+    /// Borrow main-frame redirect responses and the final response.
     ///
     /// # Errors
     /// Returns browser errors if no operation has run yet.
-    pub fn redirect_history(&mut self) -> Result<Vec<Value>, Error> {
-        Ok(self.diagnostics()?.redirect_history.clone())
+    pub fn redirect_history(&mut self) -> Result<&[Value], Error> {
+        Ok(&self.diagnostics()?.redirect_history)
     }
 
-    /// Return uncaught JavaScript errors.
+    /// Borrow uncaught JavaScript errors.
     ///
     /// # Errors
     /// Returns browser errors if no operation has run yet.
-    pub fn page_errors(&mut self) -> Result<Vec<Value>, Error> {
-        Ok(self.diagnostics()?.page_errors.clone())
+    pub fn page_errors(&mut self) -> Result<&[Value], Error> {
+        Ok(&self.diagnostics()?.page_errors)
     }
 
     fn duration(&self, key: &str) -> Duration {
