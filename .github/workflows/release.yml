@@ -78,7 +78,7 @@ jobs:
               with urllib.request.urlopen(request, timeout=30) as response:
                   versions = json.load(response)["versions"]
               published = [stable_version(item["num"]) for item in versions
-                           if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", item["num"])]
+                           if not item["yanked"] and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", item["num"])]
               if not published:
                   raise SystemExit(f"{name} needs an initial stable release before trusted publishing")
               latest = max(published)
