@@ -2,6 +2,10 @@
 
 All notable changes to `spatie-browsershot` will be documented in this file.
 
+## 1.0.4 - 2026-12-14
+
+- Update ureq to 3.6.0 for remote Chrome endpoint discovery, including connection deadline fixes and its default aws-lc-rs TLS provider.
+
 ## 1.0.2 - 2026-12-01
 
 - Encode POST form names and values correctly, including spaces, reserved characters and UTF-8 text. Pass unencoded fields to `post`.
