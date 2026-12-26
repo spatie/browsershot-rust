@@ -1062,10 +1062,17 @@ fn blocks_normalized_domains_in_http_and_websocket_requests() {
     assert!(
         server
             .shot("/final")
-            .block_domains(["localhost"])
+            .block_domains(["localhost", "::1", "[::1]", ""])
             .body_html()
             .unwrap()
             .contains("Final")
+    );
+    assert_eq!(
+        html("<h1>Local</h1>")
+            .block_domains([""])
+            .evaluate("42")
+            .unwrap(),
+        42
     );
 }
 

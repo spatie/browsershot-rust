@@ -182,7 +182,7 @@ fn render(
             })
             .flat_map(|host| {
                 if host.contains(':') {
-                    vec![format!("[{host}]")]
+                    vec![format!("[{}]", host.replace(':', "\\:"))]
                 } else {
                     vec![host.clone(), format!("{host}.")]
                 }

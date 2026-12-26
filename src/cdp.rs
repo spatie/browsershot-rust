@@ -890,8 +890,9 @@ impl Connection {
                 .is_some_and(|items| {
                     url::Url::parse(url).ok().is_some_and(|url| {
                         items.iter().filter_map(Value::as_str).any(|item| {
-                            normalize_hostname(item)
-                                == normalize_hostname(url.host_str().unwrap_or(""))
+                            let host = normalize_hostname(item);
+                            !host.is_empty()
+                                && host == normalize_hostname(url.host_str().unwrap_or(""))
                         })
                     })
                 })
