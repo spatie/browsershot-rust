@@ -40,6 +40,8 @@ pub(crate) struct Connection {
     pub(crate) inflight: HashSet<String>,
     pub(crate) status: Option<u16>,
     main_frame: Option<String>,
+    frames: HashSet<String>,
+    pub(crate) downloads: HashSet<String>,
     requests: HashMap<String, String>,
     auth_attempts: HashSet<String>,
     initial_content: Option<(String, String)>,
@@ -120,7 +122,7 @@ impl Connection {
         if !matches!(policy, "deny" | "allow" | "allowAndName" | "default") {
             return Err(Error::InvalidInput("unknown download policy".into()));
         }
-        let mut downloads = json!({"behavior":policy});
+        let mut downloads = json!({"behavior":policy,"eventsEnabled":policy != "deny"});
         if let Some(path) = shot.options["downloadBehavior"]["downloadPath"].as_str() {
             downloads["downloadPath"] = json!(path);
         }
@@ -166,6 +168,8 @@ impl Connection {
             inflight: HashSet::new(),
             status: None,
             main_frame: None,
+            frames: HashSet::new(),
+            downloads: HashSet::new(),
             requests: HashMap::new(),
             auth_attempts: HashSet::new(),
             initial_content: None,
@@ -539,6 +543,7 @@ impl Connection {
     }
 
     pub(crate) fn main_frame(&mut self, frame: String) {
+        self.frames.insert(frame.clone());
         self.main_frame = Some(frame);
     }
 
@@ -584,6 +589,26 @@ impl Connection {
     }
 
     fn event(&mut self, event: &Value) -> Result<(), Error> {
+        let params = &event["params"];
+        match event["method"].as_str() {
+            Some("Browser.downloadWillBegin")
+                if params["frameId"]
+                    .as_str()
+                    .is_some_and(|frame| self.frames.contains(frame)) =>
+            {
+                if let Some(guid) = params["guid"].as_str() {
+                    self.downloads.insert(guid.to_owned());
+                }
+                return Ok(());
+            }
+            Some("Browser.downloadProgress") if params["state"] != "inProgress" => {
+                if let Some(guid) = params["guid"].as_str() {
+                    self.downloads.remove(guid);
+                }
+                return Ok(());
+            }
+            _ => {}
+        }
         if let Some(params) = event["id"]
             .as_u64()
             .and_then(|id| self.document_responses.remove(&id))
@@ -623,8 +648,20 @@ impl Connection {
         }
         let params = &event["params"];
         match event["method"].as_str().unwrap_or("") {
+            "Page.frameAttached" => {
+                if let Some(frame) = params["frameId"].as_str() {
+                    self.frames.insert(frame.to_owned());
+                }
+            }
+            "Page.frameDetached" => {
+                if let Some(frame) = params["frameId"].as_str() {
+                    self.frames.remove(frame);
+                }
+            }
             "Page.frameNavigated" if params["frame"]["parentId"].is_null() => {
-                self.main_frame = params["frame"]["id"].as_str().map(str::to_owned)
+                if let Some(frame) = params["frame"]["id"].as_str() {
+                    self.main_frame(frame.to_owned());
+                }
             }
             "Page.frameRequestedNavigation"
                 if params["frameId"].as_str() == self.main_frame.as_deref()

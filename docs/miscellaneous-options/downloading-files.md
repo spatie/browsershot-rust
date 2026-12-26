@@ -17,3 +17,5 @@ Browsershot::url("https://example.com")
 ```
 
 Downloads are separate from `save`, `save_pdf` and `save_screenshot`, which still write the output you request.
+
+When downloads are allowed, the render waits for downloads that have started in its page or frames to finish or be canceled before closing Chrome or disposing the remote context. The render's configured timeout still applies.

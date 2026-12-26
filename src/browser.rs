@@ -13,7 +13,13 @@ pub(crate) enum Action<'a> {
 pub(crate) fn run(shot: &mut Browsershot, action: Action<'_>) -> Result<Value, Error> {
     validate(shot)?;
     let mut connection = Connection::open(shot)?;
-    let result = render(&mut connection, shot, action);
+    let result = render(&mut connection, shot, action).and_then(|result| {
+        // Closing a context can remove downloads that Chrome has not finalized yet.
+        while !connection.downloads.is_empty() {
+            connection.pump()?;
+        }
+        Ok(result)
+    });
     shot.result = Some(std::mem::take(&mut connection.result));
     result
 }
