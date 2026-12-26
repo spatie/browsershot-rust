@@ -19,6 +19,7 @@ struct Server {
     stop: Arc<AtomicBool>,
     worker: Option<std::thread::JoinHandle<()>>,
     requests: Arc<Mutex<Vec<serde_json::Value>>>,
+    download_path: Arc<Mutex<Option<std::path::PathBuf>>>,
 }
 impl Server {
     fn start() -> Self {
@@ -28,6 +29,8 @@ impl Server {
         let stopped = stop.clone();
         let requests = Arc::new(Mutex::new(Vec::new()));
         let recorded = requests.clone();
+        let download_path: Arc<Mutex<Option<std::path::PathBuf>>> = Arc::new(Mutex::new(None));
+        let downloaded = download_path.clone();
         let worker = std::thread::spawn(move || {
             while !stopped.load(Ordering::Relaxed) {
                 let Some(mut request) = server.recv_timeout(Duration::from_millis(20)).unwrap()
@@ -72,6 +75,7 @@ impl Server {
                     "/compressed" => tiny_http::Response::from_data(base64::Engine::decode(&base64::engine::general_purpose::STANDARD, "H4sIAAAAAAAC/7PJMLRzTkw7vFLh0YypNvpAnk1xclFmQYldeWZeSn65Xk5+Ykpqim1JUWmqjT5UCgCtDiUoNQAAAA==").unwrap()).with_status_code(201).with_header(tiny_http::Header::from_bytes("Content-Encoding", "gzip").unwrap()),
                     "/policy" => tiny_http::Response::from_string("<h1>Policy</h1><script>window.ran=true</script>").with_header(tiny_http::Header::from_bytes("Content-Security-Policy", "script-src 'none'").unwrap()),
                     "/download" => tiny_http::Response::from_string("download contents").with_header(tiny_http::Header::from_bytes("Content-Disposition", "attachment; filename=fixture.txt").unwrap()),
+                    "/download-complete" => tiny_http::Response::from_string(downloaded.lock().unwrap().as_ref().is_some_and(|path| std::fs::read_to_string(path).is_ok_and(|contents| contents == "download contents")).to_string()),
                     "/final"=>tiny_http::Response::from_string("<h1>Final</h1>"),
                     "/missing"=>tiny_http::Response::from_string("missing").with_status_code(404),
                     "/auth" if !request.headers().iter().any(|header|header.field.equiv("Authorization") && header.value.as_str()=="Basic dXNlcjpwYXNz")=>tiny_http::Response::from_string("authenticate").with_status_code(401).with_header(tiny_http::Header::from_bytes("WWW-Authenticate","Basic realm=\"test\"").unwrap()),
@@ -89,6 +93,7 @@ impl Server {
             stop,
             worker: Some(worker),
             requests,
+            download_path,
         }
     }
     fn shot(&self, path: &str) -> Browsershot {
@@ -1167,6 +1172,7 @@ fn downloads_require_an_explicit_opt_in_locally_and_remotely() {
             || directory.path().to_path_buf(),
             |browser| browser._profile.path().join("downloads"),
         );
+        *server.download_path.lock().unwrap() = Some(downloads.join("fixture.txt"));
         let profile = tempfile::tempdir().unwrap();
         let defaults = profile.path().join("Default");
         std::fs::create_dir(&defaults).unwrap();
@@ -1189,12 +1195,27 @@ fn downloads_require_an_explicit_opt_in_locally_and_remotely() {
                 shot = shot.user_data_dir(profile.path().to_str().unwrap());
             }
             if allow {
-                shot = shot.set_option(
-                    "downloadBehavior",
-                    json!({"policy":"allow","downloadPath":downloads}),
-                );
+                shot = shot
+                    .set_option(
+                        "downloadBehavior",
+                        json!({"policy":"allow","downloadPath":downloads}),
+                    )
+                    .wait_for_function(
+                        "async () => fetch('/download-complete').then(response => response.json())",
+                        Polling::Interval(Duration::from_millis(50)),
+                        Duration::from_secs(10),
+                    );
             }
-            shot.body_html().unwrap();
+            shot.body_html().unwrap_or_else(|error| {
+                panic!(
+                    "remote={remote}, allow={allow}, files={:?}, requests={:?}: {error}",
+                    std::fs::read_dir(&downloads)
+                        .unwrap()
+                        .map(|entry| entry.unwrap().file_name())
+                        .collect::<Vec<_>>(),
+                    server.requests.lock().unwrap()
+                )
+            });
             if allow {
                 assert_eq!(
                     std::fs::read_to_string(downloads.join("fixture.txt")).unwrap(),
