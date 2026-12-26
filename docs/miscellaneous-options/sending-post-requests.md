@@ -22,3 +22,5 @@ Browsershot::url("https://example.com")
 The form body in this example is
 `search=coffee+%26+caf%C3%A9&sort=price%2Btax`. Do not percent-encode the fields
 before passing them to `post`, or the percent signs will be encoded again.
+
+The configured fields apply only to the first main-frame request. Assets, frames and later navigations keep their own request methods and bodies. A redirect that preserves the POST body is allowed only within the rendered site. A move from HTTP to HTTPS on the same hostname with default ports also counts as the same site.

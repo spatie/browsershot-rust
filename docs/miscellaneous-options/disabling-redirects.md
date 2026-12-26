@@ -3,7 +3,7 @@ title: Disabling redirects
 weight: 26
 ---
 
-To avoid redirects to domains that are not allowed in your environment, or for security reasons you can disable HTTP redirects.
+Use `disable_redirects` to block HTTP redirects and later main-frame navigations initiated by scripts or meta refresh tags.
 
 ```rust,no_run
 # use spatie_browsershot::{Browsershot, ClickOptions, Polling};
@@ -16,3 +16,7 @@ Browsershot::url("http://www.spatie.be")
 # Ok(())
 # }
 ```
+
+The page can navigate after your configured actions start, for example a `click` or `type` action. HTTP redirects remain blocked.
+
+This option does not isolate your network. Pages can request internal addresses through assets and other connections. Restrict Chrome's network access separately when rendering untrusted content.

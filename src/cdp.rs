@@ -28,8 +28,8 @@ pub(crate) struct Connection {
     transport: Transport,
     child: Option<Child>,
     _profile: Option<tempfile::TempDir>,
-    target: Option<String>,
     session: Option<String>,
+    context: Option<String>,
     next_id: u64,
     deadline: Instant,
     protocol_timeout: Duration,
@@ -40,10 +40,18 @@ pub(crate) struct Connection {
     pub(crate) inflight: HashSet<String>,
     pub(crate) status: Option<u16>,
     main_frame: Option<String>,
+    frames: HashSet<String>,
+    pub(crate) downloads: HashSet<String>,
     requests: HashMap<String, String>,
     auth_attempts: HashSet<String>,
     initial_content: Option<(String, String)>,
     initial_file: Option<String>,
+    render_url: Option<url::Url>,
+    initial_request_sent: bool,
+    post_requests: HashSet<String>,
+    pub(crate) interacting: bool,
+    collection_bytes: [usize; 5],
+    document_responses: HashMap<u64, Value>,
 }
 
 impl Drop for Connection {
@@ -62,9 +70,12 @@ impl Drop for Connection {
             }
             let _ = child.kill();
             let _ = child.wait();
-        } else if let Some(target) = self.target.take() {
-            // Only close our target, never the remote user's browser.
-            let _ = self.send("Target.closeTarget", json!({"targetId":target}), false);
+        } else if let Some(context) = self.context.take() {
+            let _ = self.send(
+                "Target.disposeBrowserContext",
+                json!({"browserContextId":context}),
+                false,
+            );
         }
     }
 }
@@ -93,12 +104,36 @@ impl Connection {
         } else {
             Self::launch(shot, deadline)?
         };
-        let target = connection
-            .call_browser("Target.createTarget", json!({"url":"about:blank"}))?["targetId"]
+        let mut target_options = json!({"url":"about:blank"});
+        if connection.child.is_none() {
+            let context = connection.call_browser(
+                "Target.createBrowserContext",
+                json!({"disposeOnDetach":true}),
+            )?["browserContextId"]
+                .as_str()
+                .ok_or_else(|| Error::Protocol("missing browser context id".into()))?
+                .to_owned();
+            connection.context = Some(context.clone());
+            target_options["browserContextId"] = json!(context);
+        }
+        let policy = shot.options["downloadBehavior"]["policy"]
+            .as_str()
+            .unwrap_or("deny");
+        if !matches!(policy, "deny" | "allow" | "allowAndName" | "default") {
+            return Err(Error::InvalidInput("unknown download policy".into()));
+        }
+        let mut downloads = json!({"behavior":policy,"eventsEnabled":policy != "deny"});
+        if let Some(path) = shot.options["downloadBehavior"]["downloadPath"].as_str() {
+            downloads["downloadPath"] = json!(path);
+        }
+        if let Some(context) = &connection.context {
+            downloads["browserContextId"] = json!(context);
+        }
+        connection.call_browser("Browser.setDownloadBehavior", downloads)?;
+        let target = connection.call_browser("Target.createTarget", target_options)?["targetId"]
             .as_str()
             .ok_or_else(|| Error::Protocol("missing target id".into()))?
             .to_owned();
-        connection.target = Some(target.clone());
         let session = connection.call_browser(
             "Target.attachToTarget",
             json!({"targetId":target,"flatten":true}),
@@ -121,8 +156,8 @@ impl Connection {
             transport,
             child,
             _profile: profile,
-            target: None,
             session: None,
+            context: None,
             next_id: 0,
             deadline,
             protocol_timeout: shot.duration("protocolTimeout"),
@@ -133,10 +168,23 @@ impl Connection {
             inflight: HashSet::new(),
             status: None,
             main_frame: None,
+            frames: HashSet::new(),
+            downloads: HashSet::new(),
             requests: HashMap::new(),
             auth_attempts: HashSet::new(),
             initial_content: None,
             initial_file: None,
+            render_url: match &shot.source {
+                crate::Source::Url(url) => url::Url::parse(url.trim()).ok(),
+                _ => shot.options["contentUrl"]
+                    .as_str()
+                    .and_then(|url| url::Url::parse(url).ok()),
+            },
+            initial_request_sent: false,
+            post_requests: HashSet::new(),
+            interacting: false,
+            collection_bytes: [2; 5],
+            document_responses: HashMap::new(),
         }
     }
 
@@ -177,6 +225,7 @@ impl Connection {
                 "--disable-dev-shm-usage",
                 "--hide-scrollbars",
                 "--allow-file-access-from-files",
+                "--block-new-web-contents",
             ])
             .arg(format!("--user-data-dir={}", profile_path.display()))
             .stdin(Stdio::null())
@@ -494,33 +543,125 @@ impl Connection {
     }
 
     pub(crate) fn main_frame(&mut self, frame: String) {
+        self.frames.insert(frame.clone());
         self.main_frame = Some(frame);
+    }
+
+    fn same_site(&self, value: &str) -> bool {
+        let Some(target) = &self.render_url else {
+            return false;
+        };
+        let Ok(other) = url::Url::parse(value) else {
+            return false;
+        };
+        matches!(target.scheme(), "http" | "https")
+            && matches!(other.scheme(), "http" | "https")
+            && (target.origin() == other.origin()
+                || (target.scheme() == "http"
+                    && other.scheme() == "https"
+                    && target.host() == other.host()
+                    && target.port().is_none()
+                    && other.port().is_none()))
     }
 
     fn response(&mut self, response: &Value, main: bool) {
         let record = json!({"url":response["url"],"status":response["status"],"reason":response["statusText"],"headers":response["headers"]});
         if main {
             self.status = response["status"].as_f64().map(|value| value as u16);
-            self.result.redirect_history.push(record);
+            collect(
+                &mut self.result.redirect_history,
+                &mut self.collection_bytes[0],
+                record,
+                10_000,
+            );
         }
         if response["status"]
             .as_f64()
             .is_some_and(|status| !(200.0..400.0).contains(&status))
         {
-            self.result
-                .failed_requests
-                .push(json!({"status":response["status"],"url":response["url"]}));
+            collect(
+                &mut self.result.failed_requests,
+                &mut self.collection_bytes[1],
+                json!({"status":response["status"],"url":response["url"]}),
+                10_000,
+            );
         }
     }
 
     fn event(&mut self, event: &Value) -> Result<(), Error> {
+        let params = &event["params"];
+        match event["method"].as_str() {
+            Some("Browser.downloadWillBegin")
+                if params["frameId"]
+                    .as_str()
+                    .is_some_and(|frame| self.frames.contains(frame)) =>
+            {
+                if let Some(guid) = params["guid"].as_str() {
+                    self.downloads.insert(guid.to_owned());
+                }
+                return Ok(());
+            }
+            Some("Browser.downloadProgress") if params["state"] != "inProgress" => {
+                if let Some(guid) = params["guid"].as_str() {
+                    self.downloads.remove(guid);
+                }
+                return Ok(());
+            }
+            _ => {}
+        }
+        if let Some(params) = event["id"]
+            .as_u64()
+            .and_then(|id| self.document_responses.remove(&id))
+        {
+            if !event["error"].is_null() {
+                return Err(Error::Protocol(format!(
+                    "reading document response: {}",
+                    event["error"]
+                )));
+            }
+            let mut headers = params["responseHeaders"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            headers.retain(|header| {
+                !matches!(
+                    header["name"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_ascii_lowercase()
+                        .as_str(),
+                    "content-encoding" | "content-length" | "transfer-encoding"
+                )
+            });
+            headers.push(json!({"name":"Content-Security-Policy","value":SANDBOX_WITHOUT_POPUPS}));
+            let body = event["result"]["body"].as_str().unwrap_or("");
+            let body = if event["result"]["base64Encoded"] == true {
+                body.to_owned()
+            } else {
+                STANDARD.encode(body)
+            };
+            self.send("Fetch.fulfillRequest", json!({"requestId":params["requestId"],"responseCode":params["responseStatusCode"],"responseHeaders":headers,"body":body}), true)?;
+            return Ok(());
+        }
         if event["sessionId"].as_str() != self.session.as_deref() {
             return Ok(());
         }
         let params = &event["params"];
         match event["method"].as_str().unwrap_or("") {
+            "Page.frameAttached" => {
+                if let Some(frame) = params["frameId"].as_str() {
+                    self.frames.insert(frame.to_owned());
+                }
+            }
+            "Page.frameDetached" => {
+                if let Some(frame) = params["frameId"].as_str() {
+                    self.frames.remove(frame);
+                }
+            }
             "Page.frameNavigated" if params["frame"]["parentId"].is_null() => {
-                self.main_frame = params["frame"]["id"].as_str().map(str::to_owned)
+                if let Some(frame) = params["frame"]["id"].as_str() {
+                    self.main_frame(frame.to_owned());
+                }
             }
             "Page.frameRequestedNavigation"
                 if params["frameId"].as_str() == self.main_frame.as_deref()
@@ -558,7 +699,12 @@ impl Connection {
                 self.inflight.insert(id.clone());
                 self.requests.insert(id, url.clone());
                 if self.options["disableCaptureURLS"] != true {
-                    self.result.requests.push(json!({"url":url}));
+                    collect(
+                        &mut self.result.requests,
+                        &mut self.collection_bytes[2],
+                        json!({"url":url}),
+                        10_000,
+                    );
                 }
                 if !params["redirectResponse"].is_null() {
                     self.response(
@@ -571,10 +717,14 @@ impl Connection {
             "Network.loadingFinished" | "Network.loadingFailed" => {
                 let id = params["requestId"].as_str().unwrap_or("");
                 self.inflight.remove(id);
+                let url = self.requests.remove(id);
                 if event["method"] == "Network.loadingFailed" {
-                    self.result
-                        .failed_requests
-                        .push(json!({"url":self.requests.get(id),"error":params["errorText"]}));
+                    collect(
+                        &mut self.result.failed_requests,
+                        &mut self.collection_bytes[1],
+                        json!({"url":url,"error":params["errorText"]}),
+                        10_000,
+                    );
                 }
             }
             "Network.responseReceived" => self.response(
@@ -619,8 +769,11 @@ impl Connection {
                 } else {
                     params["type"].as_str().unwrap_or("log")
                 };
-                self.result.console_messages.push(
+                collect(
+                    &mut self.result.console_messages,
+                    &mut self.collection_bytes[3],
                     json!({"type":kind,"message":text,"location":location,"stackTrace":frames}),
+                    100_000,
                 );
             }
             "Runtime.exceptionThrown" => {
@@ -644,14 +797,30 @@ impl Connection {
                         .unwrap_or(description)
                         .to_owned()
                 };
-                self.result
-                    .page_errors
-                    .push(json!({"name":name,"message":message}));
+                collect(
+                    &mut self.result.page_errors,
+                    &mut self.collection_bytes[4],
+                    json!({"name":name,"message":message}),
+                    10_000,
+                );
             }
             "Fetch.authRequired" => {
                 let id = params["requestId"].as_str().unwrap_or("").to_owned();
+                let allowed = params["authChallenge"]["source"] == "Proxy"
+                    || params["authChallenge"]["origin"]
+                        .as_str()
+                        .is_some_and(|origin| self.same_site(origin));
                 let first = self.auth_attempts.insert(id.clone());
-                self.send("Fetch.continueWithAuth",json!({"requestId":id,"authChallengeResponse":{"response":if first {"ProvideCredentials"} else {"CancelAuth"},"username":self.options["authentication"]["username"],"password":self.options["authentication"]["password"]}}),true)?;
+                let response = if allowed && first {
+                    json!({"response":"ProvideCredentials","username":self.options["authentication"]["username"],"password":self.options["authentication"]["password"]})
+                } else {
+                    json!({"response":"CancelAuth"})
+                };
+                self.send(
+                    "Fetch.continueWithAuth",
+                    json!({"requestId":id,"authChallengeResponse":response}),
+                    true,
+                )?;
             }
             "Fetch.requestPaused" => self.intercept(params)?,
             _ => {}
@@ -660,9 +829,45 @@ impl Connection {
     }
 
     fn intercept(&mut self, params: &Value) -> Result<(), Error> {
+        if !params["responseStatusCode"].is_null() {
+            if params["responseStatusCode"].as_u64().is_some_and(|status| {
+                (300..400).contains(&status) || status == 204 || status == 205
+            }) {
+                self.send(
+                    "Fetch.continueRequest",
+                    json!({"requestId":params["requestId"]}),
+                    true,
+                )?;
+            } else {
+                let id = self.send(
+                    "Fetch.getResponseBody",
+                    json!({"requestId":params["requestId"]}),
+                    true,
+                )?;
+                self.document_responses.insert(id, params.clone());
+            }
+            return Ok(());
+        }
+        if !params["responseErrorReason"].is_null() {
+            self.send(
+                "Fetch.continueRequest",
+                json!({"requestId":params["requestId"]}),
+                true,
+            )?;
+            return Ok(());
+        }
         let request = &params["request"];
         let url = request["url"].as_str().unwrap_or("");
         let document = params["resourceType"] == "Document";
+        let main = document && params["frameId"].as_str() == self.main_frame.as_deref();
+        let first = main && !self.initial_request_sent;
+        if first {
+            self.initial_request_sent = true;
+        }
+        let repeated_post = params["redirectedRequestId"]
+            .as_str()
+            .is_some_and(|id| self.post_requests.contains(id))
+            && request["method"] == "POST";
         let local = url.starts_with("file:");
         let initial = self.initial_file.as_deref() == Some(url)
             && document
@@ -683,34 +888,58 @@ impl Connection {
             || self.options["blockDomains"]
                 .as_array()
                 .is_some_and(|items| {
-                    url::Url::parse(url)
-                        .ok()
-                        .is_some_and(|url| items.iter().any(|item| item.as_str() == url.host_str()))
+                    url::Url::parse(url).ok().is_some_and(|url| {
+                        items.iter().filter_map(Value::as_str).any(|item| {
+                            let host = normalize_hostname(item);
+                            !host.is_empty()
+                                && host == normalize_hostname(url.host_str().unwrap_or(""))
+                        })
+                    })
                 })
             || (self.options["disableRedirects"] == true
                 && document
-                && !params["redirectedRequestId"].is_null());
+                && (!params["redirectedRequestId"].is_null()
+                    || (main && !first && !self.interacting)))
+            || (repeated_post && !self.same_site(url));
         if blocked {
             self.send(
                 "Fetch.failRequest",
-                json!({"requestId":params["requestId"],"errorReason":"BlockedByClient"}),
+                json!({"requestId":params["requestId"],"errorReason":if main && !first && params["redirectedRequestId"].is_null() {"Aborted"} else {"BlockedByClient"}}),
                 true,
             )?;
             return Ok(());
         }
         let mut headers = request["headers"].as_object().cloned().unwrap_or_default();
-        if document && let Some(extra) = self.options["extraNavigationHTTPHeaders"].as_object() {
+        if document
+            && self.same_site(url)
+            && let Some(extra) = self.options["extraNavigationHTTPHeaders"].as_object()
+        {
             headers.extend(extra.clone());
         }
         if let Some((content_url, html)) = &self.initial_content
             && url.trim_end_matches('/') == content_url.trim_end_matches('/')
-            && document
+            && first
         {
-            self.send("Fetch.fulfillRequest",json!({"requestId":params["requestId"],"responseCode":200,"responseHeaders":[{"name":"Content-Type","value":"text/html; charset=utf-8"}],"body":STANDARD.encode(html)}),true)?;
+            self.send("Fetch.fulfillRequest",json!({"requestId":params["requestId"],"responseCode":200,"responseHeaders":[{"name":"Content-Type","value":"text/html; charset=utf-8"},{"name":"Content-Security-Policy","value":SANDBOX_WITHOUT_POPUPS}],"body":STANDARD.encode(html)}),true)?;
+            return Ok(());
+        }
+        if initial {
+            let path = url::Url::parse(url)
+                .ok()
+                .and_then(|url| url.to_file_path().ok())
+                .ok_or_else(|| Error::InvalidInput("invalid temporary HTML URL".into()))?;
+            let html = std::fs::read(path)?;
+            self.send("Fetch.fulfillRequest",json!({"requestId":params["requestId"],"responseCode":200,"responseHeaders":[{"name":"Content-Type","value":"text/html; charset=utf-8"},{"name":"Content-Security-Policy","value":SANDBOX_WITHOUT_POPUPS}],"body":STANDARD.encode(html)}),true)?;
             return Ok(());
         }
         let mut continuation = json!({"requestId":params["requestId"]});
-        if let Some(fields) = self.options["postParams"].as_object() {
+        if (first || repeated_post)
+            && self.same_site(url)
+            && let Some(fields) = self.options["postParams"].as_object()
+        {
+            if let Some(id) = params["requestId"].as_str() {
+                self.post_requests.insert(id.to_owned());
+            }
             headers = request["headers"].as_object().cloned().unwrap_or_default();
             let data = url::form_urlencoded::Serializer::new(String::new())
                 .extend_pairs(
@@ -734,6 +963,38 @@ impl Connection {
         );
         self.send("Fetch.continueRequest", continuation, true)?;
         Ok(())
+    }
+}
+
+const SANDBOX_WITHOUT_POPUPS: &str = "sandbox allow-downloads allow-forms allow-modals allow-orientation-lock allow-pointer-lock allow-presentation allow-same-origin allow-scripts allow-top-navigation";
+
+pub(crate) fn normalize_hostname(host: &str) -> String {
+    host.trim_matches(['[', ']'])
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
+}
+
+fn collect(list: &mut Vec<Value>, bytes: &mut usize, mut entry: Value, max_string: usize) {
+    if list.len() >= 10_000 || *bytes >= 2 * 1024 * 1024 {
+        return;
+    }
+    fn truncate(value: &mut Value, limit: usize) {
+        match value {
+            Value::String(text) if text.len() > limit => {
+                if let Some((end, _)) = text.char_indices().nth(limit) {
+                    text.truncate(end);
+                }
+            }
+            Value::Array(items) => items.iter_mut().for_each(|item| truncate(item, limit)),
+            Value::Object(items) => items.values_mut().for_each(|item| truncate(item, limit)),
+            _ => {}
+        }
+    }
+    truncate(&mut entry, max_string);
+    let size = entry.to_string().len() + usize::from(!list.is_empty());
+    if *bytes + size <= 2 * 1024 * 1024 {
+        *bytes += size;
+        list.push(entry);
     }
 }
 

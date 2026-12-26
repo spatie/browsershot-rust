@@ -16,3 +16,5 @@ Browsershot::url("https://example.com")
 # Ok(())
 # }
 ```
+
+Browsershot only answers authentication challenges from the rendered origin or a proxy. A move from HTTP to HTTPS on the same hostname with default ports also counts. Other origins do not receive these credentials. When rendering supplied HTML, use `set_content_url` to choose the origin.
