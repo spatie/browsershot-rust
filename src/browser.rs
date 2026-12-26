@@ -55,6 +55,7 @@ fn validate(shot: &Browsershot) -> Result<(), Error> {
         "disableImages",
         "disableCaptureURLS",
         "disableRedirects",
+        "downloadBehavior",
         "acceptInsecureCerts",
         "tagged",
         "omitBackground",
@@ -161,6 +162,33 @@ fn render(
     let options = &shot.options;
     for method in ["Page.enable", "Runtime.enable", "Network.enable"] {
         connection.call(method, json!({}))?;
+    }
+    if let Some(domains) = options["blockDomains"].as_array() {
+        let patterns: Vec<_> = domains
+            .iter()
+            .filter_map(Value::as_str)
+            .map(crate::cdp::normalize_hostname)
+            .filter(|host| {
+                !host.is_empty()
+                    && host.chars().all(|character| {
+                        character.is_ascii_alphanumeric() || "._:-".contains(character)
+                    })
+            })
+            .flat_map(|host| {
+                if host.contains(':') {
+                    vec![format!("[{host}]")]
+                } else {
+                    vec![host.clone(), format!("{host}.")]
+                }
+            })
+            .map(|host| json!({"urlPattern":format!("*://{host}:*/*"),"offline":true,"latency":0,"downloadThroughput":-1,"uploadThroughput":-1}))
+            .collect();
+        if !patterns.is_empty() {
+            connection.call(
+                "Network.emulateNetworkConditionsByRule",
+                json!({"offline":true,"matchedNetworkConditions":patterns}),
+            )?;
+        }
     }
     let frame_tree = connection.call("Page.getFrameTree", json!({}))?;
     if let Some(frame) = frame_tree["frameTree"]["frame"]["id"].as_str() {
@@ -274,9 +302,15 @@ fn render(
     if html {
         connection.block_local_files();
     }
+    let mut patterns =
+        vec![json!({"urlPattern":"*","resourceType":"Document","requestStage":"Response"})];
     if intercept {
-        connection.call("Fetch.enable",json!({"patterns":[{"urlPattern":"*"}],"handleAuthRequests":options["authentication"].is_object()}))?;
+        patterns.push(json!({"urlPattern":"*","requestStage":"Request"}));
     }
+    connection.call(
+        "Fetch.enable",
+        json!({"patterns":patterns,"handleAuthRequests":options["authentication"].is_object()}),
+    )?;
     connection.loaded = false;
     connection.dom_loaded = false;
     let navigation = connection.call("Page.navigate", json!({"url":url}))?;
@@ -333,6 +367,15 @@ fn render(
             "document.querySelectorAll('img').forEach(image => image.remove())",
         )?;
     }
+    connection.interacting = [
+        "types",
+        "selects",
+        "clicks",
+        "locatorClicks",
+        "addScriptTag",
+    ]
+    .iter()
+    .any(|key| !options[key].is_null());
     interactions(connection, options)?;
     for (key, tag, attribute) in [
         ("addStyleTag", "style", "href"),

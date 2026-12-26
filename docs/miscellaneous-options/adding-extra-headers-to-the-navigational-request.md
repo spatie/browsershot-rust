@@ -19,4 +19,6 @@ Browsershot::url("https://example.com")
 
 This will add the header to the page you want to render, but those headers will not be added to any external resources that make up that page.
 
+Headers are only sent on navigations to the rendered origin. A move from HTTP to HTTPS on the same hostname with default ports also counts. Redirects to another hostname or port do not receive these headers. For supplied HTML, use `set_content_url` to choose the origin.
+
 When using `post`, use `set_extra_http_headers` instead. POST requests use their own headers.

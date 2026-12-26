@@ -19,4 +19,6 @@ Browsershot::url("https://example.com")
 
 Use `set_ws_endpoint` if you already have the browser's `ws://` or `wss://` DevTools URL. To return an error instead of launching locally when the remote browser is unavailable, call `throw_on_remote_connection_error(true)`.
 
-Browsershot closes only the page it creates on a remote instance, not the browser itself. Keep DevTools endpoints on a trusted network; access to one gives control of the browser.
+Each render uses a fresh browser context and closes that context afterwards, without closing the remote browser. Existing cookies, logins and storage are not inherited, and renders do not keep state for the next call. Use `use_cookies` to supply cookies explicitly.
+
+Keep DevTools endpoints on a trusted network. Access to one gives control of the browser.

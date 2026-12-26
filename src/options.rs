@@ -83,7 +83,7 @@ flags! {
     disable_javascript, "disableJavascript", "Disable JavaScript execution in the page.";
     disable_images, "disableImages", "Block image requests and remove image elements.";
     disable_capture_urls, "disableCaptureURLS", "Stop collecting requested URLs to reduce memory usage.";
-    disable_redirects, "disableRedirects", "Block HTTP redirects.";
+    disable_redirects, "disableRedirects", "Block HTTP redirects and page-initiated navigation before configured interactions.";
     ignore_https_errors, "acceptInsecureCerts", "Accept invalid HTTPS certificates.";
     tagged_pdf, "tagged", "Generate an accessible tagged PDF.";
     transparent_background, "omitBackground", "Use a transparent PDF or screenshot background.";
@@ -286,14 +286,14 @@ impl Browsershot {
     pub fn set_remote_instance(self, host: &str, port: u16) -> Self {
         self.set_option("remoteInstanceUrl", format!("http://{host}:{port}"))
     }
-    /// Supply HTTP authentication credentials, including proxy authentication challenges.
+    /// Supply credentials only to the rendered site and proxy authentication challenges.
     pub fn authenticate(self, username: &str, password: &str) -> Self {
         self.set_option(
             "authentication",
             json!({"username":username,"password":password}),
         )
     }
-    /// Send form fields using a POST navigation.
+    /// Send URL-encoded form fields only with the first main-frame request.
     pub fn post(
         self,
         params: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
@@ -369,7 +369,7 @@ impl Browsershot {
             json!(urls.into_iter().map(Into::into).collect::<Vec<String>>()),
         )
     }
-    /// Block requests to these exact hostnames.
+    /// Block HTTP and WebSocket requests to these hostnames, ignoring case and trailing dots.
     pub fn block_domains(self, domains: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.set_option(
             "blockDomains",

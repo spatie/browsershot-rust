@@ -65,13 +65,14 @@ impl From<tungstenite::Error> for Error {
 }
 
 /// The result of a browser operation, including requests and page diagnostics.
+/// Each diagnostic list keeps at most 10,000 entries and 2 MiB of JSON.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct ChromiumResult {
     /// The last evaluation value, HTML string, or base64-encoded binary output.
     pub result: Value,
     /// The error from the last operation, if it failed.
     pub exception: Option<String>,
-    /// All requested URLs, in request order.
+    /// Collected requested URLs, in request order.
     pub requests: Vec<Value>,
     /// Console messages with their type, text, location and stack trace.
     pub console_messages: Vec<Value>,

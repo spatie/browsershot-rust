@@ -3,7 +3,7 @@ title: Getting failed requests
 weight: 10
 ---
 
-To get all failed requests encountered while loading a page call `failed_requests`.
+To get collected failed requests encountered while loading a page call `failed_requests`.
 
 ```rust,no_run
 # use spatie_browsershot::{Browsershot, ClickOptions, Polling};
@@ -21,3 +21,5 @@ let failed_requests = browser.failed_requests()?;
 
 - `status`: the status code, for a broken image: `404`
 - `url`: the url of the broken image: `https://example.com/image.jpg`
+
+Like the other diagnostic lists, failed requests are limited to 10,000 entries and 2 MiB of JSON. Strings are limited to 10,000 characters.

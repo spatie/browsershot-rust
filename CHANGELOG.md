@@ -2,6 +2,15 @@
 
 All notable changes to `spatie-browsershot` will be documented in this file.
 
+## 1.0.5 - 2026-12-26
+
+- Deny page downloads by default, with an explicit `downloadBehavior` opt-in.
+- Limit navigation headers and authentication to the rendered site, while retaining proxy authentication.
+- Apply configured POST fields only to the first request and prevent cross-site redirects from repeating them.
+- Block script and meta refresh redirects before configured interactions, normalize blocked hostnames and cover WebSockets on current Chrome.
+- Block new windows, including from supplied HTML, and isolate each remote render in a fresh browser context.
+- Limit each diagnostic list to 10,000 entries and 2 MiB of JSON, with character-safe string limits.
+
 ## 1.0.4 - 2026-12-14
 
 - Update ureq to 3.6.0 for remote Chrome endpoint discovery, including connection deadline fixes and its default aws-lc-rs TLS provider.
